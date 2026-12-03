@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.2.0"
+      - run: pip install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.3.0"
       - run: agent-perms scan --ms-tenant "${{ vars.MS_TENANT }}" --ms-client-id "${{ vars.MS_CLIENT_ID }}" --last-used --fail-on high
         env:
           AGENT_PERMS_MS_CLIENT_SECRET: ${{ secrets.AGENT_PERMS_MS_CLIENT_SECRET }}
@@ -43,3 +43,11 @@ For Google, store the service account key JSON as a secret, write it to a file i
 ```
 
 Keep the client secret in the environment (`AGENT_PERMS_MS_CLIENT_SECRET`), not on the command line.
+
+## Alert only on changes
+
+Keep last run's `report.json` and pass it as a baseline, so the job fails only when something new appears:
+
+```bash
+agent-perms scan ... --baseline last/report.json --only-new --fail-on high -o this-week
+```

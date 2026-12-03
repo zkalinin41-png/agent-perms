@@ -65,3 +65,4 @@ class Finding:
     reasons: List[str]
     risky_scopes: List[Dict]  # [{"scope","risk","description","suggest"}]
     unused_days: Optional[int] = None  # days since last use, or the lookback window if never seen
+    changes: Optional[List[str]] = None  # set when compared with a baseline; [] means unchanged

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0] - 2026-12-03
+
+- `agent-perms check`: tests credentials against every API the scan uses and prints the exact permission or
+  admin role to add for each failure. Optional checks (for `--last-used`) show as SKIP, not FAIL.
+- `--baseline report.json` marks apps, scopes and users that are new since an earlier scan;
+  `--only-new` limits the report (and `--fail-on`) to those changes, for weekly alerts.
+
 ## [0.2.0] - 2026-12-03
 
 - `--last-used`: looks up when each app was last used (Google OAuth token audit log, Entra service principal

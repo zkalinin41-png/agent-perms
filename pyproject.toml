@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-perms"
-version = "0.2.0"
+version = "0.3.0"
 description = "Audit the OAuth permissions AI apps and agents hold in Google Workspace and Microsoft 365, flag excessive scopes, and generate revoke commands."
 readme = "README.md"
 license = { text = "MIT" }

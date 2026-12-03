@@ -80,6 +80,7 @@ def to_dict(findings: List[Finding], meta: Dict) -> Dict:
                 "tenant_wide": f.app.tenant_wide,
                 "last_used": f.app.last_used,
                 "unused_days": f.unused_days,
+                "changes": f.changes,
                 "scopes": f.app.scopes,
                 "risky_scopes": f.risky_scopes,
                 "reasons": f.reasons,

@@ -30,15 +30,31 @@ priced for enterprises. Small teams usually have nothing but the admin console, 
 Python 3.10 or newer. Install straight from GitHub with [pipx](https://pipx.pypa.io):
 
 ```bash
-pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.2.0"
+pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.3.0"
 agent-perms scan --demo        # try it with sample data, no credentials needed
 ```
 
 Or download the wheel from the [latest release](https://github.com/zkalinin41-png/agent-perms/releases/latest)
-and run `pipx install "./agent_perms-0.2.0-py3-none-any.whl[google]"`. The `[google]` extra adds `google-auth`,
+and run `pipx install "./agent_perms-0.3.0-py3-none-any.whl[google]"`. The `[google]` extra adds `google-auth`,
 which is only needed for Google Workspace scans with a service account key.
 
 ## Scan your tenant
+
+Run `agent-perms check` with the same options first. It tests each API the scan uses and tells you exactly
+which permission or admin role is missing:
+
+```console
+$ agent-perms check --ms-token "$AGENT_PERMS_MS_TOKEN"
+
+Microsoft 365 / Entra ID
+  PASS  List enterprise apps
+  PASS  List delegated permission grants
+  PASS  List users
+  SKIP  Read app sign-in activity (--last-used)  (HTTP 403 Insufficient privileges)
+        Fix: Optional, for --last-used: grant AuditLog.Read.All ...
+
+Ready to scan.
+```
 
 ### Microsoft 365 / Entra ID (quickest path: Azure CLI)
 
@@ -98,6 +114,8 @@ Useful options:
 --from-gam-csv F    analyze `gam all users print tokens` output, no API setup needed
 --save-raw F        save collected grants; --from-raw F re-analyzes them offline later
 --workers 16        more parallel API requests for large tenants (retries on throttling are automatic)
+--baseline OLD.json compare with last week's report.json and mark new apps, scopes and users
+--only-new          with --baseline, report only what changed
 --all-apps          include every third-party app, not only AI apps
 --revoke-min high   only generate revoke commands for high and critical findings
 --fail-on high      exit with code 2 if anything is high or worse (for CI or cron alerts)
@@ -159,7 +177,6 @@ See [docs/scheduling.md](docs/scheduling.md) for a GitHub Actions example.
 
 - Per-user last-use dates
 - Slack, GitHub and Salesforce connected apps
-- Diff mode: show only grants that are new since the last run
 - More verified client IDs in the catalog (PRs very welcome)
 
 ## Contributing

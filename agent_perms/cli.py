@@ -35,17 +35,44 @@ def _log(msg: str) -> None:
     print(f"  {msg}", file=sys.stderr)
 
 
+def build_clients(args, usage: bool = False) -> Dict[str, object]:
+    """Create API clients from command-line options and environment variables."""
+    clients: Dict[str, object] = {}
+    g_token = args.google_token or os.environ.get("AGENT_PERMS_GOOGLE_TOKEN")
+    if args.google_key or g_token:
+        from .providers import google
+        if g_token:
+            clients["google"] = google.GoogleClient.from_token(g_token)
+        else:
+            if not args.google_admin:
+                sys.exit("--google-key needs --google-admin (an admin email to impersonate)")
+            if not os.path.isfile(args.google_key):
+                sys.exit(f"Service account key not found: {args.google_key}")
+            clients["google"] = google.GoogleClient.from_service_account(args.google_key, args.google_admin, usage=usage)
+
+    m_token = args.ms_token or os.environ.get("AGENT_PERMS_MS_TOKEN")
+    m_secret = args.ms_client_secret or os.environ.get("AGENT_PERMS_MS_CLIENT_SECRET")
+    if args.ms_tenant or m_token:
+        from .providers import microsoft
+        if m_token:
+            clients["microsoft"] = microsoft.GraphClient.from_token(m_token)
+        else:
+            if not (args.ms_client_id and m_secret):
+                sys.exit("--ms-tenant needs --ms-client-id and a secret (--ms-client-secret or AGENT_PERMS_MS_CLIENT_SECRET)")
+            clients["microsoft"] = microsoft.GraphClient.from_client_secret(args.ms_tenant, args.ms_client_id, m_secret)
+    return clients
+
+
 def _collect(args):
     """Returns (grants, platforms, clients) where clients maps platform -> live API client."""
     from .importers import from_gam_csv, load_raw
 
     grants: List[Grant] = []
     platforms: List[str] = []
-    clients = {}
 
     if args.demo:
         from . import demo
-        return demo.grants(), ["google (demo)", "microsoft (demo)"], clients
+        return demo.grants(), ["google (demo)", "microsoft (demo)"], {}
     if args.from_raw:
         try:
             g, p = load_raw(args.from_raw)
@@ -60,36 +87,17 @@ def _collect(args):
             sys.exit(f"Could not read {args.from_gam_csv}: {e}")
         platforms.append("google (GAM CSV)")
 
-    g_token = args.google_token or os.environ.get("AGENT_PERMS_GOOGLE_TOKEN")
-    if args.google_key or g_token:
+    clients = build_clients(args, usage=getattr(args, "last_used", False))
+    if "google" in clients:
         from .providers import google
-        if g_token:
-            client = google.GoogleClient.from_token(g_token)
-        else:
-            if not args.google_admin:
-                sys.exit("--google-key needs --google-admin (an admin email to impersonate)")
-            if not os.path.isfile(args.google_key):
-                sys.exit(f"Service account key not found: {args.google_key}")
-            client = google.GoogleClient.from_service_account(args.google_key, args.google_admin, usage=args.last_used)
         _log("google: listing users and their OAuth tokens")
-        grants += _guard("google", lambda: google.collect(client, args.google_domain, _log, args.workers))
+        grants += _guard("google", lambda: google.collect(clients["google"], args.google_domain, _log, args.workers))
         platforms.append("google")
-        clients["google"] = client
-
-    m_token = args.ms_token or os.environ.get("AGENT_PERMS_MS_TOKEN")
-    m_secret = args.ms_client_secret or os.environ.get("AGENT_PERMS_MS_CLIENT_SECRET")
-    if args.ms_tenant or m_token:
+    if "microsoft" in clients:
         from .providers import microsoft
-        if m_token:
-            client = microsoft.GraphClient.from_token(m_token)
-        else:
-            if not (args.ms_client_id and m_secret):
-                sys.exit("--ms-tenant needs --ms-client-id and a secret (--ms-client-secret or AGENT_PERMS_MS_CLIENT_SECRET)")
-            client = microsoft.GraphClient.from_client_secret(args.ms_tenant, args.ms_client_id, m_secret)
         _log("microsoft: listing enterprise apps and permission grants")
-        grants += _guard("microsoft", lambda: microsoft.collect(client, _log, args.workers))
+        grants += _guard("microsoft", lambda: microsoft.collect(clients["microsoft"], _log, args.workers))
         platforms.append("microsoft")
-        clients["microsoft"] = client
 
     if not platforms:
         sys.exit("Nothing to scan. Pass Google or Microsoft credentials, --from-gam-csv, --from-raw, or try --demo. "
@@ -151,6 +159,17 @@ def cmd_scan(args) -> int:
     findings = audit(grants, include_all=args.all_apps, usage=usage,
                      stale_days=args.stale_days, window=args.lookback_days)
     meta = {"generated_at": now_iso(), "platforms": platforms}
+    if args.baseline:
+        from . import baseline
+        try:
+            previous = baseline.load(args.baseline)
+        except (OSError, ValueError) as e:
+            sys.exit(f"Could not read baseline {args.baseline}: {e}")
+        changed = baseline.annotate(findings, previous)
+        _log(f"baseline: {len(changed)} of {len(findings)} apps are new or changed since {args.baseline}")
+        meta["baseline"] = args.baseline
+        if args.only_new:
+            findings = changed
 
     if args.json:
         json.dump(to_dict(findings, meta), sys.stdout, indent=2)
@@ -172,10 +191,40 @@ def cmd_scan(args) -> int:
     return 0
 
 
+def cmd_check(args) -> int:
+    from .check import check_google, check_microsoft, print_results
+
+    clients = build_clients(args, usage=True)
+    if not clients:
+        sys.exit("Pass Google or Microsoft credentials to check. See `agent-perms check --help`.")
+    color = sys.stdout.isatty() and not os.environ.get("NO_COLOR") and not args.no_color
+    ok = True
+    if "google" in clients:
+        ok &= print_results("Google Workspace", check_google(clients["google"], args.google_domain), color)
+    if "microsoft" in clients:
+        ok &= print_results("Microsoft 365 / Entra ID", check_microsoft(clients["microsoft"]), color)
+    print("\nReady to scan." if ok else "\nFix the failed checks above, then run `agent-perms scan`.")
+    return 0 if ok else 1
+
+
 def cmd_catalog(args) -> int:
     for app in ai_catalog()["apps"]:
         print(f"{app['name']:40} {app['category']:18} {app['vendor']}")
     return 0
+
+
+def _add_credentials(s: argparse.ArgumentParser) -> None:
+    g = s.add_argument_group("Google Workspace")
+    g.add_argument("--google-key", metavar="FILE", help="service account key JSON with domain-wide delegation")
+    g.add_argument("--google-admin", metavar="EMAIL", help="admin user the service account impersonates")
+    g.add_argument("--google-token", metavar="TOKEN", help="OAuth access token with the admin scopes (or AGENT_PERMS_GOOGLE_TOKEN)")
+    g.add_argument("--google-domain", metavar="DOMAIN", help="limit to one domain (default: all domains)")
+    m = s.add_argument_group("Microsoft 365 / Entra ID")
+    m.add_argument("--ms-tenant", metavar="ID", help="tenant ID or domain, for app sign-in")
+    m.add_argument("--ms-client-id", metavar="ID", help="app registration client ID")
+    m.add_argument("--ms-client-secret", metavar="SECRET", help="client secret (prefer AGENT_PERMS_MS_CLIENT_SECRET)")
+    m.add_argument("--ms-token", metavar="TOKEN",
+                   help="Graph access token, e.g. from `az account get-access-token --resource-type ms-graph` (or AGENT_PERMS_MS_TOKEN)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -188,17 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("scan", help="scan tenants and write a report plus revoke scripts")
     s.add_argument("--demo", action="store_true", help="use built-in sample data (no credentials needed)")
-    g = s.add_argument_group("Google Workspace")
-    g.add_argument("--google-key", metavar="FILE", help="service account key JSON with domain-wide delegation")
-    g.add_argument("--google-admin", metavar="EMAIL", help="admin user the service account impersonates")
-    g.add_argument("--google-token", metavar="TOKEN", help="OAuth access token with the admin scopes (or AGENT_PERMS_GOOGLE_TOKEN)")
-    g.add_argument("--google-domain", metavar="DOMAIN", help="limit to one domain (default: all domains)")
-    m = s.add_argument_group("Microsoft 365 / Entra ID")
-    m.add_argument("--ms-tenant", metavar="ID", help="tenant ID or domain, for app sign-in")
-    m.add_argument("--ms-client-id", metavar="ID", help="app registration client ID")
-    m.add_argument("--ms-client-secret", metavar="SECRET", help="client secret (prefer AGENT_PERMS_MS_CLIENT_SECRET)")
-    m.add_argument("--ms-token", metavar="TOKEN",
-                   help="Graph access token, e.g. from `az account get-access-token --resource-type ms-graph` (or AGENT_PERMS_MS_TOKEN)")
+    _add_credentials(s)
     i = s.add_argument_group("Offline input")
     i.add_argument("--from-gam-csv", metavar="FILE", help="read `gam all users print tokens` CSV output instead of calling Google")
     i.add_argument("--from-raw", metavar="FILE", help="re-analyze grants saved earlier with --save-raw")
@@ -215,11 +254,18 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--all-apps", action="store_true", help="include every third-party app, not only AI apps")
     o.add_argument("--catalog", metavar="FILE", help="extra AI app catalog JSON to merge")
     o.add_argument("--revoke-min", choices=SEVERITIES, default="medium", help="generate revoke commands at this severity and above")
+    o.add_argument("--baseline", metavar="REPORT_JSON", help="compare with an earlier report.json and mark what is new")
+    o.add_argument("--only-new", action="store_true", help="with --baseline, report only new or changed apps")
     o.add_argument("--fail-on", choices=SEVERITIES, help="exit with code 2 if any finding is at this severity or above (for CI)")
     o.add_argument("--json", action="store_true", help="print the JSON report to stdout")
     o.add_argument("--no-files", action="store_true", help="do not write report files")
     o.add_argument("--no-color", action="store_true", help="disable colors")
     s.set_defaults(func=cmd_scan)
+
+    k = sub.add_parser("check", help="test your credentials and show which permissions are missing")
+    _add_credentials(k)
+    k.add_argument("--no-color", action="store_true", help="disable colors")
+    k.set_defaults(func=cmd_check)
 
     c = sub.add_parser("catalog", help="list the AI apps agent-perms recognizes")
     c.set_defaults(func=cmd_catalog)
