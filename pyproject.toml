@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Audit the OAuth permissions AI apps and agents hold in Google Workspace and Microsoft 365, flag excessive scopes, and generate revoke commands."
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 authors = [{ name = "agent-perms contributors" }]
 keywords = ["security", "oauth", "google-workspace", "microsoft-365", "entra-id", "ai-agents", "audit", "shadow-ai"]
 classifiers = [

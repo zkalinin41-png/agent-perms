@@ -1,0 +1,28 @@
+name: Add an AI app to the catalog
+description: Suggest an AI app or agent platform agent-perms should recognize
+labels: [catalog]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: App name as it appears in the admin console
+    validations:
+      required: true
+  - type: input
+    id: vendor
+    attributes:
+      label: Vendor
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where you saw it
+      multiple: true
+      options: [Google Workspace, Microsoft 365]
+  - type: input
+    id: ids
+    attributes:
+      label: Client ID or appId (optional, only if verified)
+  - type: textarea
+    id: notes
+    attributes:
+      label: Scopes it requests, or anything else useful

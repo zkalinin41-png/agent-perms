@@ -1,0 +1,15 @@
+name: Bug report
+description: Something went wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Command you ran, what you expected, and the error. Remove tenant IDs, emails and tokens.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: agent-perms version (agent-perms --version)

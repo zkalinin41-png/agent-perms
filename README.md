@@ -1,5 +1,10 @@
 # agent-perms
 
+[![CI](https://github.com/zkalinin41-png/agent-perms/actions/workflows/ci.yml/badge.svg)](https://github.com/zkalinin41-png/agent-perms/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/zkalinin41-png/agent-perms)](https://github.com/zkalinin41-png/agent-perms/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+
 **Find out what your AI apps and agents can actually touch in Google Workspace and Microsoft 365.**
 
 `agent-perms` is a free, open-source, read-only CLI. It lists every AI app and agent platform your users
@@ -9,29 +14,9 @@ ready-to-review revoke scripts.
 
 It never changes anything in your tenant. You read the report, then decide what to run.
 
-```console
-$ agent-perms scan --demo
+![agent-perms scan --demo](docs/demo.svg)
 
-Found 11 AI apps and agents with OAuth access (2 critical, 3 high, 4 medium, 2 low)
-
- CRITICAL  Sales Copilot Agent  [M365, assistant, all users (admin consent)]
-           - Full control of a data store: Sites.ReadWrite.All, Files.ReadWrite.All
-           - Can change or delete data (Sites.ReadWrite.All, Files.ReadWrite.All); most AI assistants only need read access
-           - Admin consent covers every user in the tenant
-           - Holds refresh tokens (offline_access), so access persists after sign-out
- CRITICAL  n8n  [M365, automation, app-only (all users)]
-           - Full control of a data store: Mail.ReadWrite
-           - Application permissions: acts with no signed-in user, across all users
-           - Publisher is not verified
- HIGH      Zapier  [Google, automation, 1 user]
-           - Full control of a data store: mail.google.com/
- MEDIUM    ChatGPT  [Google, assistant, 5 users]
-           - Broad read or send-as access: drive.readonly
- ...
-
-Wrote agent-perms-report/report.md, report.json, revoke-google.sh, revoke-m365.ps1
-16 revoke commands generated for medium+ findings. Nothing was changed; review the scripts before running them.
-```
+See a full [sample report](docs/sample-report.md) generated from the demo data.
 
 ## Why
 
@@ -42,18 +27,16 @@ priced for enterprises. Small teams usually have nothing but the admin console, 
 
 ## Install
 
-```bash
-pipx install "agent-perms[google]"      # or: pip install "agent-perms[google]"
-agent-perms scan --demo                  # try it with sample data, no credentials needed
-```
-
-Until the first PyPI release, install from source:
+Python 3.10 or newer. Install straight from GitHub with [pipx](https://pipx.pypa.io):
 
 ```bash
-pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git"
+pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.1.0"
+agent-perms scan --demo        # try it with sample data, no credentials needed
 ```
 
-Python 3.9 or newer.
+Or download the wheel from the [latest release](https://github.com/zkalinin41-png/agent-perms/releases/latest)
+and run `pipx install "./agent_perms-0.1.0-py3-none-any.whl[google]"`. The `[google]` extra adds `google-auth`,
+which is only needed for Google Workspace scans with a service account key.
 
 ## Scan your tenant
 
