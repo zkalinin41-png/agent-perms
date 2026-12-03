@@ -38,6 +38,8 @@ class App:
     name: str
     grants: List[Grant] = field(default_factory=list)
     ai: Optional[Dict] = None  # catalog match: {"name","vendor","category","match"}
+    usage_checked: bool = False  # True when last-use data was fetched for this app
+    last_used: Optional[str] = None  # ISO timestamp of the most recent use seen, if any
 
     @property
     def scopes(self) -> List[str]:
@@ -62,3 +64,4 @@ class Finding:
     severity: str
     reasons: List[str]
     risky_scopes: List[Dict]  # [{"scope","risk","description","suggest"}]
+    unused_days: Optional[int] = None  # days since last use, or the lookback window if never seen

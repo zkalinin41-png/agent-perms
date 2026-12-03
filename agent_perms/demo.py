@@ -50,3 +50,26 @@ def grants() -> List[Grant]:
     out.append(_md("00000000-demo-0000-0000-adobe000000", "Adobe Acrobat", "sp-adobe", "grant-adobe-all",
                    ["Files.ReadWrite.All", "User.Read"], publisher="Adobe"))
     return out
+
+
+def usage():
+    """Sample last-use data (days ago; None = no use recorded) so the demo shows stale-grant findings."""
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    days = {
+        ("google", "demo-chatgpt.apps.googleusercontent.com"): 1,
+        ("google", "demo-claude.apps.googleusercontent.com"): 3,
+        ("google", "demo-zapier.apps.googleusercontent.com"): 140,
+        ("google", "demo-n8n.apps.googleusercontent.com"): None,
+        ("google", "demo-otter.apps.googleusercontent.com"): 10,
+        ("google", "demo-notes.apps.googleusercontent.com"): None,
+        ("google", "demo-slack.apps.googleusercontent.com"): 0,
+        ("microsoft", "00000000-demo-0000-0000-copilotagent"): 2,
+        ("microsoft", "00000000-demo-0000-0000-chatgptconn"): 120,
+        ("microsoft", "00000000-demo-0000-0000-readai00000"): 5,
+        ("microsoft", "00000000-demo-0000-0000-n8nselfhost"): 1,
+        ("microsoft", "00000000-demo-0000-0000-zapier00000"): None,
+        ("microsoft", "00000000-demo-0000-0000-adobe000000"): 7,
+    }
+    return {k: (None if d is None else (now - timedelta(days=d)).isoformat()) for k, d in days.items()}

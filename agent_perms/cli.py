@@ -5,7 +5,7 @@ import argparse
 import json
 import os
 import sys
-from typing import List
+from typing import Dict, List, Optional
 
 import requests
 
@@ -25,17 +25,40 @@ HELP_403 = {
 }
 
 
+USAGE_HELP = {
+    "google": "Add https://www.googleapis.com/auth/admin.reports.audit.readonly to the domain-wide delegation.",
+    "microsoft": "The token needs AuditLog.Read.All (and Reports Reader or Security Reader for a signed-in user).",
+}
+
+
 def _log(msg: str) -> None:
     print(f"  {msg}", file=sys.stderr)
 
 
-def _collect(args) -> (List[Grant], List[str]):
-    if args.demo:
-        from . import demo
-        return demo.grants(), ["google (demo)", "microsoft (demo)"]
+def _collect(args):
+    """Returns (grants, platforms, clients) where clients maps platform -> live API client."""
+    from .importers import from_gam_csv, load_raw
 
     grants: List[Grant] = []
     platforms: List[str] = []
+    clients = {}
+
+    if args.demo:
+        from . import demo
+        return demo.grants(), ["google (demo)", "microsoft (demo)"], clients
+    if args.from_raw:
+        try:
+            g, p = load_raw(args.from_raw)
+        except (OSError, ValueError) as e:
+            sys.exit(f"Could not read {args.from_raw}: {e}")
+        grants += g
+        platforms += [f"{x} (from {os.path.basename(args.from_raw)})" for x in p]
+    if args.from_gam_csv:
+        try:
+            grants += from_gam_csv(args.from_gam_csv)
+        except OSError as e:
+            sys.exit(f"Could not read {args.from_gam_csv}: {e}")
+        platforms.append("google (GAM CSV)")
 
     g_token = args.google_token or os.environ.get("AGENT_PERMS_GOOGLE_TOKEN")
     if args.google_key or g_token:
@@ -45,10 +68,13 @@ def _collect(args) -> (List[Grant], List[str]):
         else:
             if not args.google_admin:
                 sys.exit("--google-key needs --google-admin (an admin email to impersonate)")
-            client = google.GoogleClient.from_service_account(args.google_key, args.google_admin)
+            if not os.path.isfile(args.google_key):
+                sys.exit(f"Service account key not found: {args.google_key}")
+            client = google.GoogleClient.from_service_account(args.google_key, args.google_admin, usage=args.last_used)
         _log("google: listing users and their OAuth tokens")
-        grants += _guard("google", lambda: google.collect(client, args.google_domain, _log))
+        grants += _guard("google", lambda: google.collect(client, args.google_domain, _log, args.workers))
         platforms.append("google")
+        clients["google"] = client
 
     m_token = args.ms_token or os.environ.get("AGENT_PERMS_MS_TOKEN")
     m_secret = args.ms_client_secret or os.environ.get("AGENT_PERMS_MS_CLIENT_SECRET")
@@ -61,12 +87,14 @@ def _collect(args) -> (List[Grant], List[str]):
                 sys.exit("--ms-tenant needs --ms-client-id and a secret (--ms-client-secret or AGENT_PERMS_MS_CLIENT_SECRET)")
             client = microsoft.GraphClient.from_client_secret(args.ms_tenant, args.ms_client_id, m_secret)
         _log("microsoft: listing enterprise apps and permission grants")
-        grants += _guard("microsoft", lambda: microsoft.collect(client, _log))
+        grants += _guard("microsoft", lambda: microsoft.collect(client, _log, args.workers))
         platforms.append("microsoft")
+        clients["microsoft"] = client
 
     if not platforms:
-        sys.exit("Nothing to scan. Pass Google or Microsoft credentials, or try --demo. See `agent-perms scan --help`.")
-    return grants, platforms
+        sys.exit("Nothing to scan. Pass Google or Microsoft credentials, --from-gam-csv, --from-raw, or try --demo. "
+                 "See `agent-perms scan --help`.")
+    return grants, platforms, clients
 
 
 def _guard(platform: str, fn):
@@ -77,13 +105,51 @@ def _guard(platform: str, fn):
         if code in (401, 403):
             sys.exit(f"{HELP_403[platform]}\n({code}: {e.response.text[:300]})")
         sys.exit(f"{platform}: API error {code}: {e}")
+    except (requests.ConnectionError, requests.Timeout) as e:
+        sys.exit(f"{platform}: could not reach the API ({e.__class__.__name__}). Check your network or proxy.")
+
+
+def _usage(args, grants: List[Grant], clients) -> Optional[Dict[tuple, Optional[str]]]:
+    """Look up last use for the apps that will be reported. Failures warn and continue."""
+    if args.demo:
+        from . import demo
+        return demo.usage()
+    if not args.last_used or not clients:
+        return None
+    from .rules import group_apps
+    apps = [a for a in group_apps(grants) if args.all_apps or a.ai]
+    usage: Dict[tuple, Optional[str]] = {}
+    for platform, client in clients.items():
+        ids = sorted({a.app_id for a in apps if a.platform == platform})
+        if not ids:
+            continue
+        if platform == "google":
+            from .providers.google import last_used
+        else:
+            from .providers.microsoft import last_used
+        _log(f"{platform}: looking up last use for {len(ids)} apps")
+        try:
+            for app_id, ts in last_used(client, ids, args.lookback_days, _log).items():
+                usage[(platform, app_id)] = ts
+        except requests.HTTPError as e:
+            code = e.response.status_code if e.response is not None else "?"
+            _log(f"{platform}: skipped last-use lookup ({code}). {USAGE_HELP[platform]}")
+        except (requests.ConnectionError, requests.Timeout) as e:
+            _log(f"{platform}: skipped last-use lookup ({e.__class__.__name__}).")
+    return usage
 
 
 def cmd_scan(args) -> int:
     if args.catalog:
         load_extra_catalog(args.catalog)
-    grants, platforms = _collect(args)
-    findings = audit(grants, include_all=args.all_apps)
+    grants, platforms, clients = _collect(args)
+    if args.save_raw:
+        from .importers import save_raw
+        save_raw(grants, args.save_raw, [p for p in platforms if " " not in p] or platforms)
+        _log(f"saved {len(grants)} raw grants to {args.save_raw}")
+    usage = _usage(args, grants, clients)
+    findings = audit(grants, include_all=args.all_apps, usage=usage,
+                     stale_days=args.stale_days, window=args.lookback_days)
     meta = {"generated_at": now_iso(), "platforms": platforms}
 
     if args.json:
@@ -133,6 +199,17 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--ms-client-secret", metavar="SECRET", help="client secret (prefer AGENT_PERMS_MS_CLIENT_SECRET)")
     m.add_argument("--ms-token", metavar="TOKEN",
                    help="Graph access token, e.g. from `az account get-access-token --resource-type ms-graph` (or AGENT_PERMS_MS_TOKEN)")
+    i = s.add_argument_group("Offline input")
+    i.add_argument("--from-gam-csv", metavar="FILE", help="read `gam all users print tokens` CSV output instead of calling Google")
+    i.add_argument("--from-raw", metavar="FILE", help="re-analyze grants saved earlier with --save-raw")
+    i.add_argument("--save-raw", metavar="FILE", help="save the collected grants as JSON for later offline analysis")
+    u = s.add_argument_group("Usage")
+    u.add_argument("--last-used", action="store_true",
+                   help="look up when each app was last used (needs one extra read permission, see docs/setup.md)")
+    u.add_argument("--stale-days", type=int, default=90, metavar="N", help="flag apps unused for N days (default: %(default)s)")
+    u.add_argument("--lookback-days", type=int, default=180, metavar="N",
+                   help="how far back to look for Google token activity (default: %(default)s, the log's retention)")
+    u.add_argument("--workers", type=int, default=8, metavar="N", help="parallel API requests (default: %(default)s)")
     o = s.add_argument_group("Output")
     o.add_argument("-o", "--output", default="agent-perms-report", metavar="DIR", help="output folder (default: %(default)s)")
     o.add_argument("--all-apps", action="store_true", help="include every third-party app, not only AI apps")

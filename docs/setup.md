@@ -32,6 +32,13 @@ The token lasts about an hour.
    agent-perms scan --ms-tenant <tenant-id-or-domain> --ms-client-id <application-id>
    ```
 
+### Optional: last-use dates (`--last-used`)
+
+Add the `AuditLog.Read.All` permission (application permission for an app registration). With Azure CLI, the
+signed-in user also needs Reports Reader, Security Reader or Security Administrator. This reads
+`GET /beta/reports/servicePrincipalSignInActivities`, a beta Graph API. If it is refused, the scan still
+completes and just skips last-use dates.
+
 ### What is read
 
 | Call | Why |
@@ -65,6 +72,11 @@ Google has no read-only API key for this, so the scan uses a service account tha
    agent-perms scan --google-key sa-key.json --google-admin auditor@yourdomain.com
    ```
 
+Optional, for `--last-used`: add a third scope to the same delegation entry,
+`https://www.googleapis.com/auth/admin.reports.audit.readonly`. agent-perms then reads the OAuth token audit
+log (about 180 days of history) to find each app's most recent API call. The impersonated admin also needs the
+*Reports* admin privilege.
+
 Keep the key file out of git and delete it when you are done if this is a one-off audit.
 
 ### What is read
@@ -73,6 +85,23 @@ Keep the key file out of git and delete it when you are done if this is a one-of
 |---|---|
 | `GET admin/directory/v1/users?customer=my_customer` | every active user |
 | `GET admin/directory/v1/users/{user}/tokens` | the third-party OAuth tokens that user granted, with client ID, app name and scopes |
+| `GET admin/reports/v1/activity/users/all/applications/token` | only with `--last-used`: newest API call per app |
+
+### No API setup: use GAM
+
+If you already run [GAM](https://github.com/GAM-team/GAM):
+
+```bash
+gam all users print tokens > tokens.csv
+agent-perms scan --from-gam-csv tokens.csv
+```
+
+## Large tenants
+
+Requests run in parallel (`--workers`, default 8) and retry automatically with backoff when Google or Microsoft
+throttle (HTTP 429, 5xx, Google `rateLimitExceeded`). Google reads one tokens call per user, so a 5,000-user
+domain takes a few minutes. If you hit quota errors, lower `--workers`. Use `--save-raw grants.json` once and
+`--from-raw grants.json` to re-run the analysis without calling the APIs again.
 
 ## Running the revoke scripts
 

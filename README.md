@@ -9,7 +9,7 @@
 
 `agent-perms` is a free, open-source, read-only CLI. It lists every AI app and agent platform your users
 (or your admins) connected through OAuth (ChatGPT, Claude, Copilot-branded agents, n8n, Zapier, meeting
-note-takers and 30+ more), shows the scopes each one holds, flags the excessive ones, and writes
+note-takers and 80+ more), shows the scopes each one holds, flags the excessive ones, and writes
 ready-to-review revoke scripts.
 
 It never changes anything in your tenant. You read the report, then decide what to run.
@@ -30,12 +30,12 @@ priced for enterprises. Small teams usually have nothing but the admin console, 
 Python 3.10 or newer. Install straight from GitHub with [pipx](https://pipx.pypa.io):
 
 ```bash
-pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.1.0"
+pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.2.0"
 agent-perms scan --demo        # try it with sample data, no credentials needed
 ```
 
 Or download the wheel from the [latest release](https://github.com/zkalinin41-png/agent-perms/releases/latest)
-and run `pipx install "./agent_perms-0.1.0-py3-none-any.whl[google]"`. The `[google]` extra adds `google-auth`,
+and run `pipx install "./agent_perms-0.2.0-py3-none-any.whl[google]"`. The `[google]` extra adds `google-auth`,
 which is only needed for Google Workspace scans with a service account key.
 
 ## Scan your tenant
@@ -67,6 +67,15 @@ agent-perms scan --google-key sa-key.json --google-admin admin@yourdomain.com
 
 Step-by-step setup for both platforms, including the exact admin roles: [docs/setup.md](docs/setup.md).
 
+### Already use GAM?
+
+Skip the API setup entirely:
+
+```bash
+gam all users print tokens > tokens.csv
+agent-perms scan --from-gam-csv tokens.csv
+```
+
 ### Both at once
 
 Pass both sets of options in one run; findings are merged into one report.
@@ -75,6 +84,7 @@ Pass both sets of options in one run; findings are merged into one report.
 
 | File | What it is |
 |---|---|
+| `report.html` | Self-contained HTML report (no external assets) to open in a browser or email to your team |
 | `report.md` | Human-readable report: summary table, every app with its risky scopes, a narrower scope to ask the vendor for, and the revoke commands |
 | `report.json` | Same data for pipelines and SIEMs |
 | `revoke-google.sh` | [GAM](https://github.com/GAM-team/GAM) commands that revoke each risky token (`gam user <email> delete token clientid <id>`) |
@@ -83,6 +93,11 @@ Pass both sets of options in one run; findings are merged into one report.
 Useful options:
 
 ```
+--last-used         look up when each app was last used and flag ones unused for 90+ days
+--stale-days 60     change the "unused" threshold
+--from-gam-csv F    analyze `gam all users print tokens` output, no API setup needed
+--save-raw F        save collected grants; --from-raw F re-analyzes them offline later
+--workers 16        more parallel API requests for large tenants (retries on throttling are automatic)
 --all-apps          include every third-party app, not only AI apps
 --revoke-min high   only generate revoke commands for high and critical findings
 --fail-on high      exit with code 2 if anything is high or worse (for CI or cron alerts)
@@ -115,14 +130,15 @@ keyword fallback ("AI", "GPT", "agent", "assistant"...) that flags unknown apps 
   They act with the signed-in user's own permissions. Control them through licensing and admin policies.
   Copilot Studio agents and third-party "Copilot" apps registered in Entra *are* covered.
 - **API keys and service accounts** created outside OAuth consent, and personal accounts used on company data.
-- **Last-used time** of each grant (planned, via Google Reports API and Entra sign-in logs).
+- **Per-user last use.** `--last-used` reports when an app was last used across the organization
+  (Google token audit log, Entra service principal sign-in activity), not per user.
 
 ## Permissions it needs
 
 | Platform | Read (scan) | Write (only if you run the revoke scripts) |
 |---|---|---|
-| Google | `admin.directory.user.readonly`, `admin.directory.user.security` via domain-wide delegation | Same, run through GAM by an admin with user security management rights |
-| Microsoft | `Directory.Read.All`, or Global Reader via Azure CLI | `DelegatedPermissionGrant.ReadWrite.All`, `AppRoleAssignment.ReadWrite.All` (Cloud Application Administrator) |
+| Google | `admin.directory.user.readonly`, `admin.directory.user.security` via domain-wide delegation. `--last-used` adds `admin.reports.audit.readonly` | Same, run through GAM by an admin with user security management rights |
+| Microsoft | `Directory.Read.All`, or Global Reader via Azure CLI. `--last-used` adds `AuditLog.Read.All` | `DelegatedPermissionGrant.ReadWrite.All`, `AppRoleAssignment.ReadWrite.All` (Cloud Application Administrator) |
 
 ## Alternatives
 
@@ -134,12 +150,16 @@ keyword fallback ("AI", "GPT", "agent", "assistant"...) that flags unknown apps 
 | [AISTY Signal](https://github.com/AistyAI/AISTY-Signal) | yes | yes | yes | yes (sign-ups, not scopes) | no |
 | Nudge, Push, Torii, Zluri, Synk, Defender for Cloud Apps | paid | yes | yes | partly | in-product |
 
+## Run it on a schedule
+
+Use `--fail-on high` so a cron job or CI pipeline alerts when a new risky AI grant appears.
+See [docs/scheduling.md](docs/scheduling.md) for a GitHub Actions example.
+
 ## Roadmap
 
-- Import from `gam print tokens` CSV so GAM users need no extra setup
-- Last-used date for each grant, and "unused for 90 days" findings
-- HTML report
+- Per-user last-use dates
 - Slack, GitHub and Salesforce connected apps
+- Diff mode: show only grants that are new since the last run
 - More verified client IDs in the catalog (PRs very welcome)
 
 ## Contributing

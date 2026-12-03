@@ -7,19 +7,26 @@ APIs used (read-only, Microsoft Graph v1.0):
   GET /servicePrincipals/{resourceId}             to turn appRoleIds into names like Mail.Read
   GET /users                                      to turn user object ids into UPNs
 
+With --last-used it also reads
+  GET /beta/reports/servicePrincipalSignInActivities      last sign-in per app (needs AuditLog.Read.All)
+
 Graph permissions needed: Directory.Read.All (covers all of the above), or the narrower set
 Application.Read.All + DelegatedPermissionGrant.Read.All + User.ReadBasic.All.
 """
 from __future__ import annotations
 
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Dict, Iterator, List, Optional
 
 import requests
 
+from .. import http
 from ..models import Grant
 
 GRAPH = "https://graph.microsoft.com/v1.0"
+GRAPH_BETA = "https://graph.microsoft.com/beta"
 # Tenants that own Microsoft's first-party apps. Their grants are not third-party consent.
 MICROSOFT_TENANTS = {
     "f8cdef31-a31e-4b4a-93e4-5f571e91255a",
@@ -32,6 +39,7 @@ class GraphClient:
     def __init__(self, session: requests.Session):
         self.s = session
         self._roles: Dict[str, Dict[str, str]] = {}
+        self._lock = threading.Lock()
 
     @classmethod
     def from_client_secret(cls, tenant: str, client_id: str, secret: str) -> "GraphClient":
@@ -57,7 +65,7 @@ class GraphClient:
 
     def _pages(self, url: str, params: Optional[dict] = None) -> Iterator[dict]:
         while url:
-            r = self.s.get(url, params=params, timeout=60)
+            r = http.get(self.s, url, params=params)
             r.raise_for_status()
             data = r.json()
             yield from data.get("value", [])
@@ -76,12 +84,25 @@ class GraphClient:
         return {u["id"]: u.get("userPrincipalName") or u["id"]
                 for u in self._pages(f"{GRAPH}/users", {"$select": "id,userPrincipalName", "$top": "999"})}
 
+    def sign_in_activity(self) -> Dict[str, Optional[str]]:
+        """appId -> lastSignInDateTime (beta API; needs AuditLog.Read.All)."""
+        out: Dict[str, Optional[str]] = {}
+        for a in self._pages(f"{GRAPH_BETA}/reports/servicePrincipalSignInActivities"):
+            last = (a.get("lastSignInActivity") or {}).get("lastSignInDateTime")
+            if a.get("appId"):
+                out[a["appId"]] = last
+        return out
+
     def role_name(self, resource_id: str, role_id: str) -> str:
-        if resource_id not in self._roles:
-            r = self.s.get(f"{GRAPH}/servicePrincipals/{resource_id}", params={"$select": "appRoles"}, timeout=60)
+        with self._lock:
+            cached = self._roles.get(resource_id)
+        if cached is None:
+            r = http.get(self.s, f"{GRAPH}/servicePrincipals/{resource_id}", params={"$select": "appRoles"})
             roles = r.json().get("appRoles", []) if r.ok else []
-            self._roles[resource_id] = {x["id"]: x.get("value") or x["id"] for x in roles}
-        return self._roles[resource_id].get(role_id, role_id)
+            cached = {x["id"]: x.get("value") or x["id"] for x in roles}
+            with self._lock:
+                self._roles[resource_id] = cached
+        return cached.get(role_id, role_id)
 
 
 def is_third_party(sp: dict) -> bool:
@@ -90,7 +111,7 @@ def is_third_party(sp: dict) -> bool:
     return sp.get("appOwnerOrganizationId") not in MICROSOFT_TENANTS
 
 
-def collect(client: GraphClient, progress: Optional[Callable[[str], None]] = None) -> List[Grant]:
+def collect(client: GraphClient, progress: Optional[Callable[[str], None]] = None, workers: int = 8) -> List[Grant]:
     sps = client.service_principals()
     by_id = {sp["id"]: sp for sp in sps}
     third = {sp["id"]: sp for sp in sps if is_third_party(sp)}
@@ -119,11 +140,12 @@ def collect(client: GraphClient, progress: Optional[Callable[[str], None]] = Non
             verified_publisher=bool((sp.get("verifiedPublisher") or {}).get("verifiedPublisherId")),
         ))
 
-    for i, sp in enumerate(third.values(), 1):
-        if progress and i % 50 == 0:
-            progress(f"microsoft: checked app permissions for {i}/{len(third)} apps")
+    done = [0]
+
+    def app_grants(sp: dict) -> List[Grant]:
+        out = []
         for a in client.app_role_assignments(sp["id"]):
-            grants.append(Grant(
+            out.append(Grant(
                 platform="microsoft",
                 app_id=sp.get("appId", sp["id"]),
                 app_name=sp.get("displayName", "unknown"),
@@ -137,4 +159,19 @@ def collect(client: GraphClient, progress: Optional[Callable[[str], None]] = Non
                 publisher=sp.get("publisherName"),
                 verified_publisher=bool((sp.get("verifiedPublisher") or {}).get("verifiedPublisherId")),
             ))
+        done[0] += 1
+        if progress and done[0] % 100 == 0:
+            progress(f"microsoft: checked app permissions for {done[0]}/{len(third)} apps")
+        return out
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        for chunk in pool.map(app_grants, list(third.values())):
+            grants.extend(chunk)
     return grants
+
+
+def last_used(client: GraphClient, app_ids: List[str], days: int,
+              progress: Optional[Callable[[str], None]] = None) -> Dict[str, Optional[str]]:
+    """Map appId -> last sign-in time. Apps with no record map to None (no sign-in seen)."""
+    activity = client.sign_in_activity()
+    return {a: activity.get(a) for a in app_ids}

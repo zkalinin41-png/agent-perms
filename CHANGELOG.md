@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0] - 2026-12-03
+
+- `--last-used`: looks up when each app was last used (Google OAuth token audit log, Entra service principal
+  sign-in activity) and flags apps unused for `--stale-days` (default 90) as safe to revoke.
+- `--from-gam-csv`: analyze `gam all users print tokens` output with no API setup.
+- `--save-raw` / `--from-raw`: save collected grants and re-analyze them offline.
+- New self-contained `report.html`.
+- Large tenants: parallel requests (`--workers`), automatic retries with backoff on 429, 5xx and Google
+  rate-limit errors, clearer network and permission errors.
+- AI app catalog grew from 39 to 85 entries; false-positive tests against common SaaS apps.
+- Requires Python 3.10+.
+
 ## [0.1.0] - 2026-12-03
 
 First release.

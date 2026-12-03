@@ -47,9 +47,9 @@ def spans(line: str):
 def main() -> None:
     buf = io.StringIO()
     buf.write("$ agent-perms scan --demo\n")
-    console(audit(demo.grants()), stream=buf, color=True)
+    console(audit(demo.grants(), usage=demo.usage()), stream=buf, color=True)
     lines = buf.getvalue().rstrip("\n").split("\n")
-    lines += ["", "Wrote agent-perms-report/report.md, report.json, revoke-google.sh, revoke-m365.ps1",
+    lines += ["", "Wrote agent-perms-report/report.html, report.md, report.json, revoke-google.sh, revoke-m365.ps1",
               "16 revoke commands generated for medium+ findings. Nothing was changed."]
     width = int(max(len(ANSI.sub("", l)) for l in lines) * CHAR_W + PAD * 2)
     height = int(len(lines) * LINE_H + PAD * 2 + 28)

@@ -26,6 +26,22 @@ def _who(f: Finding) -> str:
     return f"{n} user" + ("" if n == 1 else "s")
 
 
+def _last_short(f: Finding) -> str:
+    if f.unused_days is None:
+        return ""
+    if not f.app.last_used:
+        return ", unused"
+    return f", used {f.unused_days}d ago"
+
+
+def last_used_text(f: Finding) -> str:
+    if f.unused_days is None:
+        return "not checked"
+    if not f.app.last_used:
+        return f"none in {f.unused_days}+ days"
+    return f"{f.app.last_used[:10]} ({f.unused_days} days ago)"
+
+
 def console(findings: List[Finding], stream=None, color: bool = None) -> None:
     stream = stream or sys.stdout
     if color is None:
@@ -40,7 +56,7 @@ def console(findings: List[Finding], stream=None, color: bool = None) -> None:
     for f in findings:
         sev = paint(f.severity, f" {f.severity.upper():8} ")
         kind = f.app.ai["category"] if f.app.ai else "app"
-        print(f"{sev} {f.app.name}  [{PLATFORM[f.app.platform]}, {kind}, {_who(f)}]", file=stream)
+        print(f"{sev} {f.app.name}  [{PLATFORM[f.app.platform]}, {kind}, {_who(f)}{_last_short(f)}]", file=stream)
         for r in f.reasons:
             print(f"           - {r}", file=stream)
     print("", file=stream)
@@ -62,6 +78,8 @@ def to_dict(findings: List[Finding], meta: Dict) -> Dict:
                 "ai": f.app.ai,
                 "users": f.app.users,
                 "tenant_wide": f.app.tenant_wide,
+                "last_used": f.app.last_used,
+                "unused_days": f.unused_days,
                 "scopes": f.app.scopes,
                 "risky_scopes": f.risky_scopes,
                 "reasons": f.reasons,
@@ -100,6 +118,8 @@ def markdown(findings: List[Finding], meta: Dict, min_severity: str = "medium") 
         if f.app.ai:
             out.append(f"- Identified as: {f.app.ai['name']} ({f.app.ai['category']}, matched by {f.app.ai['match']})")
         out.append(f"- Who: {_who(f)}")
+        if f.unused_days is not None:
+            out.append(f"- Last used: {last_used_text(f)}")
         if f.app.users:
             shown = ", ".join(f.app.users[:10]) + (f" and {len(f.app.users) - 10} more" if len(f.app.users) > 10 else "")
             out.append(f"- Users: {shown}")
@@ -144,6 +164,8 @@ def write_all(findings: List[Finding], meta: Dict, out_dir: str, plan: List[Dict
 
     w("report.md", markdown(findings, meta, min_severity))
     w("report.json", json.dumps(to_dict(findings, meta), indent=2) + "\n")
+    from .html_report import render
+    w("report.html", render(findings, meta, min_severity))
     if any(c["platform"] == "google" for c in plan):
         w("revoke-google.sh", google_script(plan), 0o755)
     if any(c["platform"] == "microsoft" for c in plan):

@@ -7,11 +7,12 @@ Severity model (kept deliberately simple so admins can reason about it):
 * Raise one level if the grant covers every user (admin/tenant-wide consent)
   or the app acts without a signed-in user (application permissions).
 * Everything else (write access, unverified publisher, many users, persistent
-  refresh tokens) is listed as a reason but does not change the level.
+  refresh tokens, no recent use) is listed as a reason but does not change the level.
 """
 from __future__ import annotations
 
-from typing import Dict, Iterable, List
+from datetime import datetime, timezone
+from typing import Dict, Iterable, List, Optional
 
 from .catalog import match_ai, max_risk, scope_info, short_scope
 from .models import SEVERITIES, App, Finding, Grant
@@ -36,7 +37,21 @@ def _bump(sev: str) -> str:
     return SEVERITIES[min(SEVERITIES.index(sev) + 1, len(SEVERITIES) - 1)]
 
 
-def evaluate(app: App) -> Finding:
+def _parse_time(ts: str) -> datetime:
+    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+def usage_days(app: App, window: int, now: Optional[datetime] = None) -> Optional[int]:
+    """Days since last use; `window` if usage was checked and nothing was seen; None if not checked."""
+    if not app.usage_checked:
+        return None
+    if not app.last_used:
+        return window
+    now = now or datetime.now(timezone.utc)
+    return max(0, (now - _parse_time(app.last_used)).days)
+
+
+def evaluate(app: App, stale_days: int = 90, window: int = 180, now: Optional[datetime] = None) -> Finding:
     risky = []
     for s in app.scopes:
         info = scope_info(app.platform, s)
@@ -84,13 +99,27 @@ def evaluate(app: App) -> Finding:
         if sev == "info":
             sev = "low"
 
-    return Finding(app=app, severity=sev, reasons=reasons, risky_scopes=risky)
+    unused = usage_days(app, window, now)
+    if unused is not None and unused >= stale_days:
+        if app.last_used:
+            reasons.append(f"Last used {unused} days ago: revoking it is unlikely to break anything")
+        else:
+            reasons.append(f"No use recorded in the last {window} days: revoking it is unlikely to break anything")
+
+    return Finding(app=app, severity=sev, reasons=reasons, risky_scopes=risky, unused_days=unused)
 
 
-def audit(grants: Iterable[Grant], include_all: bool = False) -> List[Finding]:
+def audit(grants: Iterable[Grant], include_all: bool = False,
+          usage: Optional[Dict[tuple, Optional[str]]] = None,
+          stale_days: int = 90, window: int = 180, now: Optional[datetime] = None) -> List[Finding]:
+    """usage maps (platform, app_id) -> last-use ISO time or None; apps missing from it are 'not checked'."""
     apps = group_apps(grants)
     if not include_all:
         apps = [a for a in apps if a.ai]
-    findings = [evaluate(a) for a in apps]
+    for a in apps:
+        if usage is not None and (a.platform, a.app_id) in usage:
+            a.usage_checked = True
+            a.last_used = usage[(a.platform, a.app_id)]
+    findings = [evaluate(a, stale_days, window, now) for a in apps]
     findings.sort(key=lambda f: (SEVERITIES.index(f.severity), len(f.app.users)), reverse=True)
     return findings
