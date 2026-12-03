@@ -1,0 +1,10 @@
+__pycache__/
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+agent-perms-report/
+*.json.key
+sa-key*.json
