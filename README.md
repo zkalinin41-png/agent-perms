@@ -5,18 +5,33 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 
-**Find out what your AI apps and agents can actually touch in Google Workspace and Microsoft 365.**
+**Your users connected ChatGPT to their Gmail. Someone gave an n8n workflow access to every mailbox. A "Copilot"
+agent can edit every SharePoint site. Do you know which ones?**
 
-`agent-perms` is a free, open-source, read-only CLI. It lists every AI app and agent platform your users
-(or your admins) connected through OAuth (ChatGPT, Claude, Copilot-branded agents, n8n, Zapier, meeting
-note-takers and 80+ more), shows the scopes each one holds, flags the excessive ones, and writes
-ready-to-review revoke scripts.
+`agent-perms` finds every AI app and agent with OAuth access to your Google Workspace or Microsoft 365 tenant,
+shows exactly what each one can read, change or send, flags what's excessive or unused, and writes the revoke
+commands for you. Free, open source, and read-only: it never changes anything in your tenant.
 
-It never changes anything in your tenant. You read the report, then decide what to run.
+```bash
+pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.3.0"
+agent-perms scan --demo      # see a full report in 10 seconds, no credentials needed
+```
 
 ![agent-perms scan --demo](docs/demo.svg)
 
-See a full [sample report](docs/sample-report.md) generated from the demo data.
+### What it finds
+
+- **AI apps with full control** of mail, Drive, OneDrive or SharePoint, when read access to a few files would do
+- **Tenant-wide consents** where one admin click gave an AI app access to every user's data
+- **Agents that act with no user signed in** (application permissions), the riskiest kind
+- **Grants nobody uses anymore**, which are safe to revoke today
+- **New AI apps since last week**, so a scheduled run alerts you only when something changes
+
+It recognizes ChatGPT, Claude, Copilot agents, Perplexity, n8n, Zapier, Make, meeting note-takers (Otter,
+Fireflies, Read AI...), coding agents and 80+ more, and it flags unknown apps that look like AI for review.
+See a full [sample report](docs/sample-report.md).
+
+If this saves you an afternoon in the admin console, a ⭐ helps other admins find it.
 
 ## Why
 
