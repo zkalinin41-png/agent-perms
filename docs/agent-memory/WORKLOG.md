@@ -1,29 +1,22 @@
 # Work log
 
-Newest first. At each milestone, and before ending a turn, add a dated entry: what changed, why, what is next, open issues.
+Last 3 to 5 milestones. Brief diffs only. Older entries live in `docs/agent-memory/archive/` and are not auto-loaded.
 
-## 2026-12-05 — Project memory
+## 2026-12-05 — Memory
 
-**What.** Added `AGENTS.md`, this log, and `docs/agent-memory/DECISIONS.md`.
+- Added `AGENTS.md`, this file, `DECISIONS.md`.
+- Caps: AGENTS.md about 100 lines; this file about 60 lines and 3 to 5 milestones; archive is not auto-loaded.
+- After compaction, read AGENTS.md and the head of this file only.
 
-**Why.** Keep architecture and the v0.4.0 choices available after session compaction.
+## 2026-12-05 — v0.4.0
 
-**Next.** Same as the polish entry below.
+- Exit 1 for bad Google keys, empty GAM CSV, missing files, bad encodings, non-JSON bodies, page-token loops, network errors.
+- Distinct messages for 401, 403, and rate limits. SARIF report and `--sarif`. Baseline lists apps no longer reported. README emoji removed.
+- Shipped `4da36bc` (PR #1). 98 tests. CI green on 3.10, 3.12, 3.13.
+- Next: tag v0.4.0 only if releasing (package is 0.4.0; release tag is still v0.3.0).
+- Open: repo topics API returned 403. No lint or typecheck. Catalog ids empty on purpose.
 
-**Open.** Same as below.
+## 2026-12-03 — v0.3.0 / v0.2.0
 
-## 2026-12-05 — CLI polish (v0.4.0)
-
-Shipped on `main` as `4da36bce3983c5b1a093c140e7e5f2da9570b2b2` (squash of PR #1).
-
-**What.** Bad or non-JSON Google service-account keys, empty GAM CSVs, missing files, bad encodings, non-JSON API bodies, repeated page tokens, and network errors exit 1 with a message instead of a traceback or a silent 0. HTTP 401 and 403 have separate text. Rate limits are not described as missing permissions. `report.sarif` and `--sarif` added. `--baseline` lists apps no longer reported. README star emoji removed. Tests: 98 passed locally; CI on Python 3.10, 3.12, and 3.13 green ([run 47565966750](https://github.com/zkalinin41-png/agent-perms/actions/runs/47565966750)).
-
-**Why.** An external stress test found install, demo, tests, and CI already green, and these failure modes uncaught or mislabeled.
-
-**Next.** Tag `v0.4.0` only when a release is wanted (`__version__` already says 0.4.0; the newest GitHub release tag is still v0.3.0). Optional later: per-user last use, Slack/GitHub/Salesforce, verified catalog IDs.
-
-**Open.** GitHub topic update (`oauth`, `security`, `microsoft-365`, `google-workspace`, `ai-security`, `audit`, `shadow-ai`) returned HTTP 403 for this token. No linter or typechecker. Catalog client IDs are still empty on purpose.
-
-## 2026-12-03 — v0.3.0 and v0.2.0
-
-`check` probes each API and names the missing permission. `--baseline` / `--only-new` mark new apps, scopes, and users. v0.2.0 added `--last-used`, GAM CSV, raw grant files, HTML, retries, and a larger catalog (85 name patterns, no verified client IDs).
+- `check`. `--baseline` / `--only-new`.
+- `--last-used`, GAM CSV, raw grants, HTML, retries, larger name catalog.
