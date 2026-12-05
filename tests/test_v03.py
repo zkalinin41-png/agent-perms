@@ -1,5 +1,6 @@
 import json
 
+import pytest
 import requests
 
 from agent_perms import baseline, demo
@@ -86,12 +87,10 @@ def test_cli_only_new(tmp_path, capsys):
     assert "No AI apps" in capsys.readouterr().out
 
 
-def test_check_requires_credentials(monkeypatch):
+def test_check_requires_credentials(monkeypatch, capsys):
     monkeypatch.delenv("AGENT_PERMS_MS_TOKEN", raising=False)
     monkeypatch.delenv("AGENT_PERMS_GOOGLE_TOKEN", raising=False)
-    try:
+    with pytest.raises(SystemExit) as ei:
         main(["check"])
-    except SystemExit as e:
-        assert "credentials" in str(e.code)
-    else:
-        raise AssertionError("expected exit")
+    assert ei.value.code == 1
+    assert "credentials" in capsys.readouterr().err

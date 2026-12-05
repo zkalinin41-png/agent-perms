@@ -13,7 +13,7 @@ shows exactly what each one can read, change or send, flags what's excessive or 
 commands for you. Free, open source, and read-only: it never changes anything in your tenant.
 
 ```bash
-pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.3.0"
+pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git"
 agent-perms scan --demo      # see a full report in 10 seconds, no credentials needed
 ```
 
@@ -31,7 +31,7 @@ It recognizes ChatGPT, Claude, Copilot agents, Perplexity, n8n, Zapier, Make, me
 Fireflies, Read AI...), coding agents and 80+ more, and it flags unknown apps that look like AI for review.
 See a full [sample report](docs/sample-report.md).
 
-If this saves you an afternoon in the admin console, a ⭐ helps other admins find it.
+If this saves you an afternoon in the admin console, starring the repository helps other admins find it.
 
 ## Why
 
@@ -45,13 +45,14 @@ priced for enterprises. Small teams usually have nothing but the admin console, 
 Python 3.10 or newer. Install straight from GitHub with [pipx](https://pipx.pypa.io):
 
 ```bash
-pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.3.0"
+pipx install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git"
 agent-perms scan --demo        # try it with sample data, no credentials needed
 ```
 
-Or download the wheel from the [latest release](https://github.com/zkalinin41-png/agent-perms/releases/latest)
-and run `pipx install "./agent_perms-0.3.0-py3-none-any.whl[google]"`. The `[google]` extra adds `google-auth`,
-which is only needed for Google Workspace scans with a service account key.
+Or download the wheel from the [latest release](https://github.com/zkalinin41-png/agent-perms/releases/latest).
+The current tagged release is v0.3.0: `pipx install "./agent_perms-0.3.0-py3-none-any.whl[google]"`.
+Installing from git, as above, tracks the default branch, which can be ahead of that tag.
+The `[google]` extra adds `google-auth`, which is only needed for Google Workspace scans with a service account key.
 
 ## Scan your tenant
 
@@ -117,7 +118,8 @@ Pass both sets of options in one run; findings are merged into one report.
 |---|---|
 | `report.html` | Self-contained HTML report (no external assets) to open in a browser or email to your team |
 | `report.md` | Human-readable report: summary table, every app with its risky scopes, a narrower scope to ask the vendor for, and the revoke commands |
-| `report.json` | Same data for pipelines and SIEMs |
+| `report.json` | Same data for pipelines and SIEMs. With `--baseline`, `removed` lists apps from the earlier report that this scan no longer reports |
+| `report.sarif` | SARIF 2.1.0 of the same findings, for CI. These are tenant grants, so results have no source-file locations |
 | `revoke-google.sh` | [GAM](https://github.com/GAM-team/GAM) commands that revoke each risky token (`gam user <email> delete token clientid <id>`) |
 | `revoke-m365.ps1` | Microsoft Graph PowerShell commands that remove each risky grant, with a commented "keep only the low-risk scopes" alternative |
 
@@ -129,8 +131,9 @@ Useful options:
 --from-gam-csv F    analyze `gam all users print tokens` output, no API setup needed
 --save-raw F        save collected grants; --from-raw F re-analyzes them offline later
 --workers 16        more parallel API requests for large tenants (retries on throttling are automatic)
---baseline OLD.json compare with last week's report.json and mark new apps, scopes and users
+--baseline OLD.json compare with last week's report.json and mark new apps, scopes and users. Apps no longer reported are listed under removed
 --only-new          with --baseline, report only what changed
+--sarif             print a SARIF 2.1.0 report to stdout. report.sarif is written either way
 --all-apps          include every third-party app, not only AI apps
 --revoke-min high   only generate revoke commands for high and critical findings
 --fail-on high      exit with code 2 if anything is high or worse (for CI or cron alerts)
@@ -193,6 +196,14 @@ See [docs/scheduling.md](docs/scheduling.md) for a GitHub Actions example.
 - Per-user last-use dates
 - Slack, GitHub and Salesforce connected apps
 - More verified client IDs in the catalog (PRs very welcome)
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | The scan finished. With `--fail-on`, nothing was at that severity or above. |
+| 1 | The scan did not finish. The message names the file or the HTTP status. This includes a service account key that is not valid JSON, an empty GAM CSV, a missing input file, and HTTP 401 or 403 from the API. |
+| 2 | `--fail-on` found something at that severity or above. Argparse also uses 2 when the command line itself is invalid. |
 
 ## Contributing
 

@@ -11,6 +11,7 @@ from typing import Dict, List
 from . import __version__
 from .models import SEVERITIES, Finding
 from .revoke import commands_for, severity_rank
+from .sarif import to_sarif
 
 COLORS = {"critical": "\033[1;97;41m", "high": "\033[1;31m", "medium": "\033[33m", "low": "\033[36m", "info": "\033[2m"}
 RESET = "\033[0m"
@@ -63,7 +64,7 @@ def console(findings: List[Finding], stream=None, color: bool = None) -> None:
 
 
 def to_dict(findings: List[Finding], meta: Dict) -> Dict:
-    return {
+    doc = {
         "tool": "agent-perms",
         "version": __version__,
         "generated_at": meta.get("generated_at"),
@@ -89,6 +90,9 @@ def to_dict(findings: List[Finding], meta: Dict) -> Dict:
             for f in findings
         ],
     }
+    if "removed" in meta:
+        doc["removed"] = meta["removed"]
+    return doc
 
 
 def markdown(findings: List[Finding], meta: Dict, min_severity: str = "medium") -> str:
@@ -138,6 +142,13 @@ def markdown(findings: List[Finding], meta: Dict, min_severity: str = "medium") 
             out += [c["command"] for c in cmds]
             out.append("```")
         out.append("")
+    removed = meta.get("removed") or []
+    if removed:
+        out += ["## No longer reported", ""]
+        for r in removed:
+            name = str(r.get("app_name") or r.get("app_id") or "").replace("\n", " ")
+            out.append(f"- {name} ({r.get('platform')}, was {r.get('severity')})")
+        out.append("")
     out += [
         "## Notes",
         "",
@@ -165,6 +176,7 @@ def write_all(findings: List[Finding], meta: Dict, out_dir: str, plan: List[Dict
 
     w("report.md", markdown(findings, meta, min_severity))
     w("report.json", json.dumps(to_dict(findings, meta), indent=2) + "\n")
+    w("report.sarif", json.dumps(to_sarif(findings, meta), indent=2) + "\n")
     from .html_report import render
     w("report.html", render(findings, meta, min_severity))
     if any(c["platform"] == "google" for c in plan):

@@ -10,9 +10,17 @@ from .models import Finding
 def load(path: str) -> Dict[tuple, Dict]:
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
-    if data.get("tool") != "agent-perms":
+    if not isinstance(data, dict) or data.get("tool") != "agent-perms":
         raise ValueError(f"{path} is not an agent-perms report.json")
-    return {(f["platform"], f["app_id"]): f for f in data.get("findings", [])}
+    findings = data.get("findings", [])
+    if not isinstance(findings, list):
+        raise ValueError(f"{path} has an unexpected findings field")
+    out: Dict[tuple, Dict] = {}
+    for f in findings:
+        if not isinstance(f, dict) or not f.get("platform") or not f.get("app_id"):
+            raise ValueError(f"{path} has a finding without platform and app_id")
+        out[(f["platform"], f["app_id"])] = f
+    return out
 
 
 def annotate(findings: List[Finding], previous: Dict[tuple, Dict]) -> List[Finding]:
@@ -38,3 +46,20 @@ def annotate(findings: List[Finding], previous: Dict[tuple, Dict]) -> List[Findi
             f.reasons = changes + f.reasons
             changed.append(f)
     return changed
+
+
+def removed(findings: List[Finding], previous: Dict[tuple, Dict]) -> List[Dict]:
+    """Apps in the baseline that this scan no longer reports. Does not mean they were revoked."""
+    current = {(f.app.platform, f.app.app_id) for f in findings}
+    gone = []
+    for key, old in previous.items():
+        if key in current or not isinstance(old, dict):
+            continue
+        gone.append({
+            "platform": key[0],
+            "app_id": key[1],
+            "app_name": old.get("app_name") or key[1],
+            "severity": old.get("severity"),
+        })
+    gone.sort(key=lambda r: (str(r["platform"]), str(r["app_name"]).lower()))
+    return gone

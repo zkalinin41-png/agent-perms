@@ -25,13 +25,37 @@ def ai_catalog() -> Dict:
 
 def load_extra_catalog(path: str) -> None:
     """Merge a user-supplied catalog file (same format as data/ai_apps.json)."""
-    with open(path, encoding="utf-8") as fh:
-        extra = json.load(fh)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            extra = json.load(fh)
+    except (OSError, ValueError) as e:
+        raise ValueError(f"Could not read catalog {path}: {e}") from e
+    if not isinstance(extra, dict):
+        raise ValueError(f"Could not read catalog {path}: expected a JSON object")
+    apps = extra.get("apps", [])
+    if not isinstance(apps, list):
+        raise ValueError(f"Could not read catalog {path}: apps must be a list")
+    prepared = []
+    for app in apps:
+        if not isinstance(app, dict) or not app.get("name"):
+            raise ValueError(f"Could not read catalog {path}: each app needs a name")
+        app.setdefault("vendor", "unknown")
+        app.setdefault("category", "unrecognized-ai")
+        patterns = app.get("patterns") or []
+        ids = app.get("ids") or []
+        if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+            raise ValueError(f"Could not read catalog {path}: patterns must be a list of strings")
+        if not isinstance(ids, list):
+            raise ValueError(f"Could not read catalog {path}: ids must be a list")
+        try:
+            app["_re"] = [re.compile(p, re.IGNORECASE) for p in patterns]
+        except re.error as e:
+            raise ValueError(f"Could not read catalog {path}: invalid pattern ({e})") from e
+        app["patterns"] = patterns
+        app["ids"] = ids
+        prepared.append(app)
     cat = ai_catalog()
-    for app in extra.get("apps", []):
-        app.setdefault("ids", [])
-        app.setdefault("patterns", [])
-        app["_re"] = [re.compile(p, re.IGNORECASE) for p in app["patterns"]]
+    for app in reversed(prepared):
         cat["apps"].insert(0, app)
 
 
