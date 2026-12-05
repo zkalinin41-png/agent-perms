@@ -1,7 +1,8 @@
 # Running agent-perms on a schedule
 
 A weekly scan catches new AI apps the week they are connected. `--fail-on high` makes the run fail (exit code 2)
-when anything high or critical is found, so your scheduler can alert you.
+when anything high or critical is found, so your scheduler can alert you. Exit code 1 means the scan did not
+finish (credentials, network, or a bad input file) and is separate from that threshold.
 
 ## GitHub Actions (Microsoft 365, app registration)
 
@@ -21,7 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git@v0.3.0"
+      - run: pip install "agent-perms[google] @ git+https://github.com/zkalinin41-png/agent-perms.git"
       - run: agent-perms scan --ms-tenant "${{ vars.MS_TENANT }}" --ms-client-id "${{ vars.MS_CLIENT_ID }}" --last-used --fail-on high
         env:
           AGENT_PERMS_MS_CLIENT_SECRET: ${{ secrets.AGENT_PERMS_MS_CLIENT_SECRET }}

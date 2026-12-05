@@ -20,6 +20,15 @@ def _google_rate_limited(resp: requests.Response) -> bool:
     return "rateLimitExceeded" in body or "userRateLimitExceeded" in body
 
 
+def is_rate_limited(resp: Optional[requests.Response]) -> bool:
+    """True for HTTP 429 and for Google's rate-limit 403s."""
+    if resp is None or getattr(resp, "status_code", None) is None:
+        return False
+    if resp.status_code == 429:
+        return True
+    return _google_rate_limited(resp)
+
+
 def _wait_seconds(resp: Optional[requests.Response], attempt: int) -> float:
     if resp is not None:
         ra = resp.headers.get("Retry-After")
@@ -44,7 +53,7 @@ def get(session, url: str, params: Optional[dict] = None, timeout: int = 60,
                 raise
             sleep(_wait_seconds(None, attempt))
             continue
-        if resp.status_code in RETRY_STATUS or _google_rate_limited(resp):
+        if resp.status_code in RETRY_STATUS or is_rate_limited(resp):
             if attempt == retries:
                 return resp
             sleep(_wait_seconds(resp, attempt))

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0] - 2026-12-05
+
+- A malformed or non-JSON Google service account key exits 1 and names the file, instead of raising a traceback.
+- HTTP 401 and 403 are different errors. 401 means the token was rejected. 403 means a permission or admin role
+  is missing. A rate limit is described as a rate limit.
+- A GAM CSV with no token rows exits 1 and names the file.
+- `report.sarif` is a SARIF 2.1.0 copy of the findings. `--sarif` prints it to stdout. Results have no source
+  locations, because these are tenant grants.
+- `--baseline` records apps that are no longer reported (`removed` in `report.json`, plus the Markdown and HTML
+  reports). That is not a claim that the grant was revoked.
+- Missing files, bad encodings, non-JSON API bodies, repeated page tokens, and network errors exit 1 with a message.
+
 ## [0.3.0] - 2026-12-03
 
 - `agent-perms check`: tests credentials against every API the scan uses and prints the exact permission or

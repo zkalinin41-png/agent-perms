@@ -58,6 +58,19 @@ def _last(f: Finding) -> str:
     return f"{f.app.last_used[:10]} ({f.unused_days}d ago)"
 
 
+def _removed_html(meta: Dict) -> str:
+    removed = meta.get("removed") or []
+    if not removed:
+        return ""
+    names = []
+    for r in removed[:12]:
+        names.append(escape(str(r.get("app_name") or r.get("app_id") or "").replace("\n", " ")))
+    shown = ", ".join(names)
+    if len(removed) > 12:
+        shown += f" and {len(removed) - 12} more"
+    return f"<p class='meta'>No longer reported since the baseline: {shown}.</p>"
+
+
 def render(findings: List[Finding], meta: Dict, min_severity: str = "medium") -> str:
     counts = Counter(f.severity for f in findings)
     h: List[str] = [
@@ -67,6 +80,7 @@ def render(findings: List[Finding], meta: Dict, min_severity: str = "medium") ->
         "<h1>AI agent permission audit</h1>",
         f"<p class='meta'>Generated {escape(str(meta.get('generated_at')))} by agent-perms {__version__}. "
         f"Platforms: {escape(', '.join(meta.get('platforms', [])) or 'none')}.</p>",
+        _removed_html(meta),
         "<div class='cards'>",
         f"<div class='card'><b>{len(findings)}</b><span>apps</span></div>",
     ]

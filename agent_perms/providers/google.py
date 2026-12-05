@@ -17,7 +17,6 @@ never calls tokens.delete; it prints commands for you to run.
 """
 from __future__ import annotations
 
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Dict, Iterator, List, Optional
@@ -25,6 +24,7 @@ from typing import Callable, Dict, Iterator, List, Optional
 import requests
 
 from .. import http
+from ..errors import fail
 from ..models import Grant
 
 BASE = "https://admin.googleapis.com/admin/directory/v1"
@@ -47,9 +47,13 @@ class GoogleClient:
             from google.oauth2 import service_account
             from google.auth.transport.requests import AuthorizedSession
         except ImportError:  # pragma: no cover
-            sys.exit("Google support needs google-auth: pip install 'agent-perms[google]'")
-        creds = service_account.Credentials.from_service_account_file(
-            key_file, scopes=SCOPES + ([USAGE_SCOPE] if usage else []), subject=admin_email)
+            fail("Google support needs google-auth: pip install 'agent-perms[google]'")
+        try:
+            creds = service_account.Credentials.from_service_account_file(
+                key_file, scopes=SCOPES + ([USAGE_SCOPE] if usage else []), subject=admin_email)
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            # JSON arrays and numbers make google-auth raise AttributeError before MalformedError.
+            fail(f"Could not read service account key {key_file}: {e}")
         return cls(AuthorizedSession(creds))
 
     @classmethod
@@ -63,7 +67,13 @@ class GoogleClient:
         if r.status_code == 404:
             return {}
         r.raise_for_status()
-        return r.json()
+        try:
+            data = r.json()
+        except ValueError as e:
+            raise ValueError(f"Google returned a non-JSON body from {url}") from e
+        if not isinstance(data, dict):
+            raise ValueError(f"Google returned an unexpected response from {url}")
+        return data
 
     def users(self, domain: Optional[str] = None) -> Iterator[dict]:
         params = {"maxResults": 500, "projection": "basic", "query": "isSuspended=false"}
@@ -71,16 +81,30 @@ class GoogleClient:
             params["domain"] = domain
         else:
             params["customer"] = "my_customer"
+        seen = set()
         while True:
             data = self._get(f"{BASE}/users", params)
-            yield from data.get("users", [])
+            users = data.get("users", [])
+            if users is None:
+                users = []
+            if not isinstance(users, list):
+                raise ValueError("Google users.list returned an unexpected users field")
+            for u in users:
+                if isinstance(u, dict) and isinstance(u.get("primaryEmail"), str) and u["primaryEmail"]:
+                    yield u
             token = data.get("nextPageToken")
-            if not token:
+            if not isinstance(token, str) or not token or token in seen:
                 return
+            seen.add(token)
             params["pageToken"] = token
 
     def tokens(self, user_key: str) -> List[dict]:
-        return self._get(f"{BASE}/users/{user_key}/tokens").get("items", [])
+        items = self._get(f"{BASE}/users/{user_key}/tokens").get("items", [])
+        if items is None:
+            return []
+        if not isinstance(items, list):
+            raise ValueError(f"Google tokens.list for {user_key} returned an unexpected items field")
+        return [t for t in items if isinstance(t, dict)]
 
     def last_activity(self, client_id: str, start_time: str) -> Optional[str]:
         """Time of the newest OAuth token API call by this app, across all users, since start_time."""
@@ -90,8 +114,14 @@ class GoogleClient:
             "startTime": start_time,
             "maxResults": 1,
         })
-        items = data.get("items", [])
-        return items[0]["id"]["time"] if items else None
+        items = data.get("items") or []
+        if not isinstance(items, list) or not items or not isinstance(items[0], dict):
+            return None
+        ident = items[0].get("id")
+        if not isinstance(ident, dict):
+            return None
+        when = ident.get("time")
+        return when if isinstance(when, str) else None
 
 
 def last_used(client: GoogleClient, client_ids: List[str], days: int,
@@ -127,12 +157,20 @@ def collect(client: GoogleClient, domain: Optional[str] = None,
     return grants
 
 
+def _strings(value) -> List[str]:
+    if isinstance(value, str):
+        return [s for s in value.split() if s]
+    if isinstance(value, list):
+        return [s for s in value if isinstance(s, str) and s]
+    return []
+
+
 def token_to_grant(email: str, tok: dict) -> Grant:
     return Grant(
         platform="google",
-        app_id=tok.get("clientId", ""),
-        app_name=tok.get("displayText") or tok.get("clientId", "unknown"),
-        scopes=list(tok.get("scopes", [])),
+        app_id=str(tok.get("clientId") or ""),
+        app_name=tok.get("displayText") or tok.get("clientId") or "unknown",
+        scopes=_strings(tok.get("scopes")),
         user=email,
         grant_type="delegated",
         consent="user",

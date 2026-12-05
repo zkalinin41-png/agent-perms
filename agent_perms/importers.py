@@ -55,11 +55,38 @@ def save_raw(grants: List[Grant], path: str, platforms: List[str]) -> None:
         json.dump({"format": RAW_FORMAT, "platforms": platforms, "grants": [asdict(g) for g in grants]}, fh, indent=1)
 
 
+def _grant(path: str, raw: Dict) -> Grant:
+    known = {f.name for f in fields(Grant)}
+    data = {k: v for k, v in raw.items() if k in known}
+    scopes = data.get("scopes")
+    if isinstance(scopes, str):
+        data["scopes"] = [s for s in scopes.split() if s]
+    elif isinstance(scopes, list):
+        data["scopes"] = [s for s in scopes if isinstance(s, str)]
+    elif scopes is None:
+        data["scopes"] = []
+    else:
+        raise ValueError(f"{path} has a grant whose scopes field is not a list")
+    try:
+        return Grant(**data)
+    except TypeError as e:
+        raise ValueError(f"{path} has a grant that does not match the expected fields: {e}") from e
+
+
 def load_raw(path: str) -> (List[Grant], List[str]):
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
-    if data.get("format") != RAW_FORMAT:
+    if not isinstance(data, dict) or data.get("format") != RAW_FORMAT:
         raise ValueError(f"{path} is not an agent-perms raw grants file (expected format {RAW_FORMAT})")
-    known = {f.name for f in fields(Grant)}
-    grants = [Grant(**{k: v for k, v in g.items() if k in known}) for g in data["grants"]]
-    return grants, list(data.get("platforms", []))
+    raw_grants = data.get("grants", [])
+    if not isinstance(raw_grants, list):
+        raise ValueError(f"{path} has an unexpected grants field")
+    grants = []
+    for g in raw_grants:
+        if not isinstance(g, dict):
+            raise ValueError(f"{path} has a grant that is not an object")
+        grants.append(_grant(path, g))
+    platforms = data.get("platforms", [])
+    if not isinstance(platforms, list):
+        platforms = []
+    return grants, [str(p) for p in platforms]

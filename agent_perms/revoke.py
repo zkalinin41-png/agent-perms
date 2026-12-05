@@ -34,6 +34,8 @@ def commands_for(f: Finding) -> List[Dict]:
         if not _risky(g):
             continue
         if g.platform == "google":
+            if not g.user or not g.app_id:
+                continue
             out.append({
                 "platform": "google",
                 "action": "revoke-token",
@@ -43,6 +45,8 @@ def commands_for(f: Finding) -> List[Dict]:
                         f"\"https://admin.googleapis.com/admin/directory/v1/users/{g.user}/tokens/{g.app_id}\""),
             })
         elif g.grant_type == "application":
+            if not g.sp_id or not g.grant_id:
+                continue
             out.append({
                 "platform": "microsoft",
                 "action": "remove-app-permission",
@@ -51,6 +55,8 @@ def commands_for(f: Finding) -> List[Dict]:
                             f"-AppRoleAssignmentId {_ps(g.grant_id)}"),
             })
         else:
+            if not g.grant_id:
+                continue
             who = g.user or "all users"
             keep = [s for s in g.scopes if scope_info("microsoft", s)["risk"] not in HIGH]
             cmd = {
